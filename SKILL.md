@@ -38,22 +38,22 @@ Set the absolute paths of the plan and project root in PowerShell and run the in
 $planFile = '<absolute-path-to-plan-file>'
 $projectRoot = '<absolute-path-to-project-root>'
 $bridge = Join-Path $env:USERPROFILE '.gemini\config\skills\codex-build\scripts\handoff.py'
-uv run --script $bridge --workspace $projectRoot --plan $planFile
+python $bridge --workspace $projectRoot --plan $planFile
 ```
 
 - **Warm resume** — `--session-id '<thread_id>'` continues the same phase.
 - **Native review** — the sandbox defaults to `read-only`. Choose `--mode review --uncommitted`, `--mode review --base main`, or `--mode review --commit <sha>`. These targets require no plan. For a custom review, use `--mode review --plan <prompt-file>` alone, without a target flag.
-- **Local session health** — `uv run --script $bridge --check-health '<thread_id>'` uses 0 tokens and starts neither A2A nor Codex. Omit the ID to inspect the five most recent sessions.
+- **Local session health** — `python $bridge --check-health '<thread_id>'` uses 0 tokens and does not invoke Codex. Omit the ID to inspect the five most recent sessions.
 - **Preflight** — `--dry-run` checks the environment and arguments without a model call.
 - **Sandbox and lifetime** — execution defaults to `workspace-write`. Use `--sandbox read-only` for inspection or `--sandbox danger-full-access` only when access outside the workspace (such as a writable cache) or full permissions are necessary. Use `--ephemeral` for a one-off task and `--timeout <seconds>` for an optional deadline.
 - **Parallel writes** — when dispatching concurrent changes to the same Git repository, give each task a separate `git worktree` as its `--workspace`.
 - **User-controlled settings** — honor `CODEX_BUILD_MODEL`, `CODEX_BUILD_REASONING_EFFORT` (`low|medium|high|xhigh`), and `CODEX_BUILD_COMPACTION_THRESHOLD` when the user sets them. Never downgrade them on your own.
 
-Wait silently for the final report on the single authenticated local A2A stream. The loopback port closes automatically on completion. If the command moves to the background, wait for its completion notification. Never poll or flood the terminal with progress output. After an interruption or timeout, check the original process, `git status`, and `git diff` before deciding whether to resume or redispatch.
+Wait silently for the final report from the local bridge process. If the command moves to the background, wait for its completion notification. Never poll or flood the terminal with progress output. After an interruption or timeout, check the original process, `git status`, and `git diff` before deciding whether to resume or redispatch.
 
 ## 4. Verify the result independently
 
-A completed A2A stream means Codex returned its report. Perform all four checks yourself.
+A completed run means Codex returned its report. Perform all four checks yourself.
 
 1. **Code cleanliness.** Inspect `git diff` against the plan. Identify and remove broad `try/except` blocks that swallow errors, redundant internal type or null guards, obsolete compatibility code, and unrequested configuration parameters.
 2. **Critical triage.** Check Codex's review findings and extra suggestions against the actual code and call paths. Accept confirmed in-scope defects and reject speculative edge cases, redundant guards, and scope creep.

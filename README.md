@@ -8,13 +8,13 @@ An Antigravity skill for delegating implementation and code review to the local 
 
 `handoff.py` → `codex_worker.py` → `codex exec`
 
-- For each dispatch, `handoff.py` opens an ephemeral port on `127.0.0.1` and authenticates requests to its A2A 1.0 JSON-RPC endpoint with a per-run Bearer token. One stream carries the result. The listener closes when the dispatch ends, so the caller can wait without polling.
+- `handoff.py` reads the plan, calls `run_codex` directly, and prints the worker's report to standard output.
 - The worker injects `developer_instructions` to enforce the anti-defensive execution contract. Codex trusts internal invariants, handles errors at the specified boundaries, runs verification, and reports what it actually changed and checked.
 - Execution uses `workspace-write` by default. Native `codex exec review` defaults to `read-only` and accepts uncommitted changes, a base branch, a commit, or a custom review prompt. `--skip-git-repo-check` lets execution run in a non-Git workspace without persisting a trust setting.
 
 ## Installation
 
-The cross-platform Python bridge requires Python 3.11+, `uv`, and the `codex` CLI. Run the installer from the repository root in PowerShell. The default target is `%USERPROFILE%\.gemini\config\skills\codex-build`. To choose another directory, use the second command instead.
+The cross-platform bridge requires Python 3.11+ and the local `codex` CLI. It uses only the Python standard library. Run the installer from the repository root in PowerShell. The default target is `%USERPROFILE%\.gemini\config\skills\codex-build`. To choose another directory, use the second command instead.
 
 ```powershell
 .\install.ps1
@@ -32,25 +32,25 @@ $bridge = '.\scripts\handoff.py'
 $project = 'C:\work\my-project'
 $plan = 'C:\plans\build.md'
 
-uv run --script $bridge --workspace $project --plan $plan --dry-run
-uv run --script $bridge --workspace $project --mode exec --plan $plan
-uv run --script $bridge --workspace $project --session-id '<thread_id>' --plan $plan
-uv run --script $bridge --workspace $project --plan $plan --sandbox workspace-write --ephemeral --timeout 300
+python $bridge --workspace $project --plan $plan --dry-run
+python $bridge --workspace $project --mode exec --plan $plan
+python $bridge --workspace $project --session-id '<thread_id>' --plan $plan
+python $bridge --workspace $project --plan $plan --sandbox workspace-write --ephemeral --timeout 300
 
-uv run --script $bridge --workspace $project --mode review --uncommitted
-uv run --script $bridge --workspace $project --mode review --base main
-uv run --script $bridge --workspace $project --mode review --commit '<sha>'
-uv run --script $bridge --workspace $project --mode review --plan 'C:\plans\review.md'
+python $bridge --workspace $project --mode review --uncommitted
+python $bridge --workspace $project --mode review --base main
+python $bridge --workspace $project --mode review --commit '<sha>'
+python $bridge --workspace $project --mode review --plan 'C:\plans\review.md'
 
-uv run --script $bridge --check-health '<thread_id>'
-uv run --script $bridge --check-health
+python $bridge --check-health '<thread_id>'
+python $bridge --check-health
 ```
 
 `--dry-run` validates the local executable and arguments without starting Codex. `--ephemeral` skips saving the session. `--timeout` is in seconds. Choose one review target per invocation. For a custom review, supply only `--plan` as the target.
 
 ## Session handoff
 
-Reuse the reported `[SESSION]` thread ID for same-phase corrections and send only the changes needed. `--check-health` reads local session files with zero model tokens and no A2A server. With no ID, it inspects the five most recent sessions. Finish and verify the current turn before switching.
+Reuse the reported `[SESSION]` thread ID for same-phase corrections and send only the changes needed. `--check-health` reads local session files directly and uses zero model tokens. With no ID, it inspects the five most recent sessions. Finish and verify the current turn before switching.
 
 | Trigger | When and how to switch |
 | --- | --- |
@@ -76,7 +76,8 @@ The skill files mirror the installed Antigravity layout. Tests live in `tests/` 
 | --- | --- |
 | `SKILL.md`, `PROMPT.txt` | Antigravity dispatch rules and the short invocation prompt |
 | `resources/handoff-template.md` | Seven-section handoff for a new session |
-| `scripts/handoff.py`, `scripts/codex_worker.py` | Streaming bridge and CLI entry point, and the worker that invokes Codex |
+| `scripts/handoff.py` | Zero-dependency CLI entry point |
+| `scripts/codex_worker.py` | Worker that invokes Codex |
 | `install.ps1` | Copies skill files, resources, and Python scripts into the chosen install directory |
 | `tests/test_handoff.py`, `tests/test_codex_worker.py` | Bridge and worker tests |
 | `README.md`, `README.zh-CN.md`, `.gitignore` | English and Chinese documentation and Python ignore rules |
@@ -84,5 +85,5 @@ The skill files mirror the installed Antigravity layout. Tests live in `tests/` 
 ## Run the tests
 
 ```powershell
-uv run --with "a2a-sdk[http-server]==1.3.1" --with "uvicorn==0.54.0" python -m unittest discover -s tests -p "test_*.py" -v
+python -m unittest discover -s tests -p "test_*.py" -v
 ```

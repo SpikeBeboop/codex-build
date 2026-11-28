@@ -8,13 +8,13 @@
 
 `handoff.py` → `codex_worker.py` → `codex exec`
 
-- 每次派工时，`handoff.py` 在 `127.0.0.1` 上打开临时端口，使用本次生成的 Bearer 令牌验证发往 A2A 1.0 JSON-RPC 端点的请求。结果通过一条流返回，派工结束后端口自动关闭，调用方无需轮询。
+- `handoff.py` 读取施工单，直接调用 `run_codex`，并将执行器返回的报告写入标准输出。
 - 执行器通过 `developer_instructions` 注入反防御性编程约束。Codex 信任内部不变量，在指定边界处理异常，运行验证，并报告实际改动和验证结果。
 - 执行模式默认使用 `workspace-write` 沙箱。原生 `codex exec review` 默认使用 `read-only`，可审查未提交改动、相对基线分支的改动、指定提交，或接受自定义审查指令。执行器传入 `--skip-git-repo-check`，因此也可在非 Git 工作区运行，无需持久化信任设置。
 
 ## 安装
 
-Python 桥接脚本可跨平台运行，需要 Python 3.11+、`uv` 和 `codex` CLI。在仓库根目录用 PowerShell 运行安装脚本。默认安装目录为 `%USERPROFILE%\.gemini\config\skills\codex-build`。如需自选目录，改用第二条命令。
+桥接脚本可跨平台运行，需要 Python 3.11+ 和本机 `codex` CLI，仅使用 Python 标准库。在仓库根目录用 PowerShell 运行安装脚本。默认安装目录为 `%USERPROFILE%\.gemini\config\skills\codex-build`。如需自选目录，改用第二条命令。
 
 ```powershell
 .\install.ps1
@@ -32,25 +32,25 @@ $bridge = '.\scripts\handoff.py'
 $project = 'C:\work\my-project'
 $plan = 'C:\plans\build.md'
 
-uv run --script $bridge --workspace $project --plan $plan --dry-run
-uv run --script $bridge --workspace $project --mode exec --plan $plan
-uv run --script $bridge --workspace $project --session-id '<thread_id>' --plan $plan
-uv run --script $bridge --workspace $project --plan $plan --sandbox workspace-write --ephemeral --timeout 300
+python $bridge --workspace $project --plan $plan --dry-run
+python $bridge --workspace $project --mode exec --plan $plan
+python $bridge --workspace $project --session-id '<thread_id>' --plan $plan
+python $bridge --workspace $project --plan $plan --sandbox workspace-write --ephemeral --timeout 300
 
-uv run --script $bridge --workspace $project --mode review --uncommitted
-uv run --script $bridge --workspace $project --mode review --base main
-uv run --script $bridge --workspace $project --mode review --commit '<sha>'
-uv run --script $bridge --workspace $project --mode review --plan 'C:\plans\review.md'
+python $bridge --workspace $project --mode review --uncommitted
+python $bridge --workspace $project --mode review --base main
+python $bridge --workspace $project --mode review --commit '<sha>'
+python $bridge --workspace $project --mode review --plan 'C:\plans\review.md'
 
-uv run --script $bridge --check-health '<thread_id>'
-uv run --script $bridge --check-health
+python $bridge --check-health '<thread_id>'
+python $bridge --check-health
 ```
 
 `--dry-run` 检查本机可执行文件和调用参数，无需启动 Codex。`--ephemeral` 表示不保存本次会话。`--timeout` 以秒为单位。每次审查只选一个目标，自定义审查只用 `--plan` 指定目标。
 
 ## 会话交接
 
-同阶段返工时，使用报告中 `[SESSION]` 的线程 ID 续接，只发送需要修正的内容。`--check-health` 读取本地会话文件，不消耗模型 token，也不启动 A2A 服务。省略 ID 时检查最近五个会话。先完成并验收当前回合，再决定是否换窗。
+同阶段返工时，使用报告中 `[SESSION]` 的线程 ID 续接，只发送需要修正的内容。`--check-health` 直接读取本地会话文件，模型 token 消耗为零。省略 ID 时检查最近五个会话。先完成并验收当前回合，再决定是否换窗。
 
 | 触发条件 | 换窗时机与操作 |
 | --- | --- |
@@ -76,7 +76,8 @@ uv run --script $bridge --check-health
 | --- | --- |
 | `SKILL.md`、`PROMPT.txt` | Antigravity 派工规则与简短调用提示词 |
 | `resources/handoff-template.md` | 新会话使用的七节交接模板 |
-| `scripts/handoff.py`、`scripts/codex_worker.py` | 流式桥接与命令行入口，以及调用 Codex 的执行器 |
+| `scripts/handoff.py` | 零依赖命令行入口 |
+| `scripts/codex_worker.py` | 调用 Codex 的执行器 |
 | `install.ps1` | 将技能文件、资源和 Python 脚本复制到安装目录 |
 | `tests/test_handoff.py`、`tests/test_codex_worker.py` | 桥接层与执行器的测试 |
 | `README.md`、`README.zh-CN.md`、`.gitignore` | 中英文文档与 Python 文件忽略规则 |
@@ -84,5 +85,5 @@ uv run --script $bridge --check-health
 ## 运行测试
 
 ```powershell
-uv run --with "a2a-sdk[http-server]==1.3.1" --with "uvicorn==0.54.0" python -m unittest discover -s tests -p "test_*.py" -v
+python -m unittest discover -s tests -p "test_*.py" -v
 ```

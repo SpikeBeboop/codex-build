@@ -1,118 +1,80 @@
 import json
 import sys
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-import httpx
-
-SCRIPTS_DIR = str(Path(__file__).resolve().parents[1] / "scripts")
+SCRIPTS_DIR = str(Path(__file__).resolve().parents[1] / 'scripts')
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
 import handoff
-from handoff import dispatch, local_agent, send_plan
 
 
-class HandoffTests(unittest.IsolatedAsyncioTestCase):
-    async def test_report_arrives_over_one_stream_without_polling(self):
-        methods = []
-        send = httpx.AsyncClient.send
+class HandoffTests(unittest.TestCase):
+    def test_dispatch_forwards_exec_options_and_returns_report(self):
+        workspace = Path.cwd()
+        options = dict(mode='exec', session_id='thread', sandbox='read-only', ephemeral=True,
+                       timeout=12.5, dry_run=True)
+        with patch.object(handoff, 'run_codex', return_value='report') as worker:
+            self.assertEqual(handoff.dispatch(workspace, 'plan', **options), 'report')
+        worker.assert_called_once_with(workspace, 'plan', **options, review_uncommitted=False,
+                                       review_base=None, review_commit=None, review_title=None)
 
-        async def observe(client, request, **kwargs):
-            if request.method == 'POST':
-                methods.append(json.loads(request.content)['method'])
-            return await send(client, request, **kwargs)
+    def test_dispatch_forwards_review_targets_without_a_plan(self):
+        workspace = Path.cwd()
+        for uncommitted, base, commit in [(True, None, None), (False, 'main', None), (False, None, 'abc123')]:
+            options = dict(mode='review', review_uncommitted=uncommitted, review_base=base,
+                           review_commit=commit, review_title='Review')
+            with self.subTest(options=options), patch.object(handoff, 'run_codex') as worker:
+                handoff.dispatch(workspace, **options)
+                worker.assert_called_once_with(workspace, '', **options, session_id=None, sandbox=None,
+                                               ephemeral=False, timeout=None, dry_run=False)
 
+    def test_main_reads_unicode_bom_plan_and_prints_report(self):
+        plan = '检查 "$(example)" ✓'
         with TemporaryDirectory() as directory:
-            async with local_agent(Path(directory), lambda workspace, plan: 'done') as endpoint:
-                with patch.object(httpx.AsyncClient, 'send', observe):
-                    self.assertEqual(await send_plan(*endpoint, 'build'), 'done')
-        self.assertEqual(methods, ['SendStreamingMessage'])
+            path = Path(directory) / 'plan.md'
+            path.write_text(plan, encoding='utf-8-sig')
+            for flags in ([], ['--dry-run']):
+                with self.subTest(flags=flags), redirect_stdout(StringIO()) as output, \
+                        patch.object(handoff, 'dispatch', return_value='完成 ✓') as dispatch:
+                    handoff.main(['--workspace', directory, '--plan', str(path), *flags])
+                    self.assertEqual(dispatch.call_args.args, (path.parent.resolve(), plan))
+                    self.assertEqual(dispatch.call_args.kwargs['dry_run'], bool(flags))
+                    self.assertEqual(output.getvalue(), '完成 ✓\n')
 
-    async def test_only_authenticated_plan_reaches_the_selected_workspace(self):
-        plan = '在目录内创建文件。\n保留引号 " 和 $()。'
+    def test_main_prints_recent_sessions_as_json(self):
+        payload = [{'session_id': 'recent'}]
+        with patch.object(handoff, 'list_recent_sessions_health', return_value=payload) as recent, \
+                redirect_stdout(StringIO()) as output:
+            handoff.main(['--check-health', '--top', '2'])
+        recent.assert_called_once_with(top=2)
+        self.assertEqual(json.loads(output.getvalue()), payload)
 
-        def worker(workspace, received):
-            (workspace / 'received.txt').write_text(received, encoding='utf-8')
-            return '测试通过 ✓'
+    def test_main_prints_one_session_as_json(self):
+        payload = {'session_id': 'thread'}
+        with patch.object(handoff, 'check_session_health', return_value=payload) as health, \
+                redirect_stdout(StringIO()) as output:
+            handoff.main(['--check-health', 'thread'])
+        health.assert_called_once_with('thread')
+        self.assertEqual(json.loads(output.getvalue()), payload)
 
+    def test_main_reports_worker_failure(self):
+        with patch.object(handoff, 'run_codex', side_effect=RuntimeError('worker failed')), \
+                redirect_stderr(StringIO()) as errors, self.assertRaises(SystemExit) as failure:
+            handoff.main(['--workspace', '.', '--mode', 'review', '--uncommitted'])
+        self.assertEqual(failure.exception.code, 1)
+        self.assertEqual(errors.getvalue(), 'Handoff failed: worker failed\n')
+
+    def test_main_rejects_empty_plan(self):
         with TemporaryDirectory() as directory:
-            workspace = Path(directory)
-            async with local_agent(workspace, worker) as (address, token):
-                async with httpx.AsyncClient(trust_env=False) as client:
-                    card = (await client.get(address + '/.well-known/agent-card.json')).json()
-                    interface, = card['supportedInterfaces']
-                    self.assertEqual(interface['protocolVersion'], '1.0')
-                    self.assertEqual(interface['protocolBinding'], 'JSONRPC')
-                    response = await client.post(interface['url'], json={})
-                    self.assertEqual(response.status_code, 401)
-                self.assertFalse((workspace / 'received.txt').exists())
-                self.assertEqual(await send_plan(address, token, plan), '测试通过 ✓')
-            self.assertEqual((workspace / 'received.txt').read_text(encoding='utf-8'), plan)
-            async with httpx.AsyncClient(trust_env=False) as client:
-                with self.assertRaises(httpx.ConnectError):
-                    await client.get(address)
-
-    async def test_dispatch_forwards_session_sandbox_ephemeral_and_timeout_options(self):
-        recorded = {}
-
-        def fake_worker(workspace, plan, **kwargs):
-            recorded.update(workspace=workspace, plan=plan, **kwargs)
-            return '[SESSION] thread_id=abc-123\n\n已完成'
-
-        with TemporaryDirectory() as directory:
-            workspace = Path(directory).resolve()
-            with patch.object(handoff, 'run_codex', side_effect=fake_worker):
-                result = await dispatch(
-                    workspace,
-                    '返工修复边界',
-                    session_id='abc-123',
-                    sandbox='danger-full-access',
-                    ephemeral=True,
-                    timeout=300,
-                )
-        self.assertEqual(result, '[SESSION] thread_id=abc-123\n\n已完成')
-        self.assertEqual(recorded['workspace'], workspace)
-        self.assertEqual(recorded['plan'], '返工修复边界')
-        self.assertEqual(recorded['mode'], 'exec')
-        self.assertEqual(recorded['session_id'], 'abc-123')
-        self.assertEqual(recorded['sandbox'], 'danger-full-access')
-        self.assertTrue(recorded['ephemeral'])
-        self.assertEqual(recorded['timeout'], 300)
-
-    async def test_dispatch_supports_review_mode_without_plan_text(self):
-        recorded = {}
-
-        def fake_worker(workspace, plan, **kwargs):
-            recorded.update(workspace=workspace, plan=plan, **kwargs)
-            return '审查通过，无高危缺陷'
-
-        with TemporaryDirectory() as directory:
-            workspace = Path(directory).resolve()
-            with patch.object(handoff, 'run_codex', side_effect=fake_worker):
-                result = await dispatch(
-                    workspace,
-                    mode='review',
-                    review_uncommitted=True,
-                    review_title='Diff Check',
-                )
-        self.assertEqual(result, '审查通过，无高危缺陷')
-        self.assertEqual(recorded['mode'], 'review')
-        self.assertEqual(recorded['plan'], '')
-        self.assertTrue(recorded['review_uncommitted'])
-        self.assertEqual(recorded['review_title'], 'Diff Check')
-
-    async def test_worker_failure_is_reported_as_failure(self):
-        def worker(workspace, plan):
-            raise RuntimeError('CLI could not authenticate')
-
-        with TemporaryDirectory() as directory:
-            async with local_agent(Path(directory), worker) as (address, token):
-                with self.assertRaisesRegex(RuntimeError, 'CLI could not authenticate'):
-                    await send_plan(address, token, '实现并测试')
-
-
-if __name__ == '__main__':
-    unittest.main()
+            path = Path(directory) / 'empty.md'
+            path.touch()
+            with redirect_stderr(StringIO()) as errors, self.assertRaises(SystemExit) as failure:
+                handoff.main(['--workspace', directory, '--plan', str(path)])
+        self.assertEqual(failure.exception.code, 1)
+        self.assertEqual(errors.getvalue(), 'Handoff failed: The plan file is empty.\n')
