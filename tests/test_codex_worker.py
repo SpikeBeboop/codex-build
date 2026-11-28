@@ -1,18 +1,23 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+SCRIPTS_DIR = str(Path(__file__).resolve().parents[1] / "scripts")
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+
 import codex_worker
 
 
 class CodexWorkerTests(unittest.TestCase):
     def setUp(self):
-        self.workspace = Path(__file__).resolve().parent
+        self.workspace = Path(__file__).resolve().parents[1]
         self.enterContext(patch.object(codex_worker, "_codex_executable", return_value="codex.exe"))
         self.enterContext(
             patch.dict(

@@ -1,10 +1,15 @@
 import json
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import httpx
+
+SCRIPTS_DIR = str(Path(__file__).resolve().parents[1] / "scripts")
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
 
 import handoff
 from handoff import dispatch, local_agent, send_plan

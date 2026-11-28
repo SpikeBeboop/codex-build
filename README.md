@@ -28,7 +28,7 @@ In Antigravity, type `/codex-build` followed by your request or refer to a plan 
 For direct use, run these independent examples from the repository root in PowerShell. Set `$project` to the target workspace and `$plan` to an existing UTF-8 plan. Replace the thread ID, commit SHA, and custom prompt path with your own values.
 
 ```powershell
-$bridge = '.\handoff.py'
+$bridge = '.\scripts\handoff.py'
 $project = 'C:\work\my-project'
 $plan = 'C:\plans\build.md'
 
@@ -70,17 +70,19 @@ Record failed approaches and their causes so the next session can avoid them. [H
 
 ## Repository layout
 
+The skill files mirror the installed Antigravity layout. Tests live in `tests/` and run from the repository root.
+
 | Path | Purpose |
 | --- | --- |
 | `SKILL.md`, `PROMPT.txt` | Antigravity dispatch rules and the short invocation prompt |
 | `resources/handoff-template.md` | Seven-section handoff for a new session |
-| `handoff.py`, `codex_worker.py` | Streaming bridge and CLI entry point, and the worker that invokes Codex |
+| `scripts/handoff.py`, `scripts/codex_worker.py` | Streaming bridge and CLI entry point, and the worker that invokes Codex |
 | `install.ps1` | Copies skill files, resources, and Python scripts into the chosen install directory |
-| `test_handoff.py`, `test_codex_worker.py` | Bridge and worker tests |
+| `tests/test_handoff.py`, `tests/test_codex_worker.py` | Bridge and worker tests |
 | `README.md`, `README.zh-CN.md`, `.gitignore` | English and Chinese documentation and Python ignore rules |
 
 ## Run the tests
 
 ```powershell
-uv run --with "a2a-sdk[http-server]==1.3.1" --with "uvicorn==0.54.0" python -m unittest discover -s . -p "test_*.py" -v
+uv run --with "a2a-sdk[http-server]==1.3.1" --with "uvicorn==0.54.0" python -m unittest discover -s tests -p "test_*.py" -v
 ```

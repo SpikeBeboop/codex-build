@@ -28,7 +28,7 @@ Python 桥接脚本可跨平台运行，需要 Python 3.11+、`uv` 和 `codex` C
 如需直接调用，在仓库根目录打开 PowerShell。将 `$project` 指向目标工作区，`$plan` 指向已有的 UTF-8 施工单。以下命令是独立示例，按需替换会话 ID、提交 SHA 和自定义审查文件路径。
 
 ```powershell
-$bridge = '.\handoff.py'
+$bridge = '.\scripts\handoff.py'
 $project = 'C:\work\my-project'
 $plan = 'C:\plans\build.md'
 
@@ -70,17 +70,19 @@ uv run --script $bridge --check-health
 
 ## 仓库结构
 
+仓库中的技能文件沿用 Antigravity 安装后的目录布局。测试位于 `tests/`，从仓库根目录运行。
+
 | 路径 | 用途 |
 | --- | --- |
 | `SKILL.md`、`PROMPT.txt` | Antigravity 派工规则与简短调用提示词 |
 | `resources/handoff-template.md` | 新会话使用的七节交接模板 |
-| `handoff.py`、`codex_worker.py` | 流式桥接与命令行入口，以及调用 Codex 的执行器 |
+| `scripts/handoff.py`、`scripts/codex_worker.py` | 流式桥接与命令行入口，以及调用 Codex 的执行器 |
 | `install.ps1` | 将技能文件、资源和 Python 脚本复制到安装目录 |
-| `test_handoff.py`、`test_codex_worker.py` | 桥接层与执行器的测试 |
+| `tests/test_handoff.py`、`tests/test_codex_worker.py` | 桥接层与执行器的测试 |
 | `README.md`、`README.zh-CN.md`、`.gitignore` | 中英文文档与 Python 文件忽略规则 |
 
 ## 运行测试
 
 ```powershell
-uv run --with "a2a-sdk[http-server]==1.3.1" --with "uvicorn==0.54.0" python -m unittest discover -s . -p "test_*.py" -v
+uv run --with "a2a-sdk[http-server]==1.3.1" --with "uvicorn==0.54.0" python -m unittest discover -s tests -p "test_*.py" -v
 ```
